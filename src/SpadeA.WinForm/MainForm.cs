@@ -71,16 +71,17 @@ namespace SpadeA.WinForm
                         concurrencyBox.Enabled = true;
                     }));
                 }
-            });
-            thread.IsBackground = true;
+            })
+            {
+                IsBackground = true
+            };
             thread.Start();
         }
 
         /// <summary>解析并发数，非法时回退默认 4。</summary>
         private static int ParseDegree(string text)
         {
-            int v;
-            if (int.TryParse((text ?? "").Trim(), out v) && v >= 1 && v <= 32) return v;
+            if (int.TryParse((text ?? "").Trim(), out int v) && v >= 1 && v <= 32) return v;
             return SpadeAProcessor.DefaultMaxDegree;
         }
 

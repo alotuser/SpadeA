@@ -30,9 +30,7 @@ namespace SpadeA
             byte[] data = (byte[])input.Clone();
             int total = data.Length;
             var top = ParseBoxes(data, 0, total, 0);
-            Mp4Box moov = FindBox(top, "moov");
-            if (moov == null) throw new Exception("no moov box found in MP4");
-
+            Mp4Box moov = FindBox(top, "moov") ?? throw new Exception("no moov box found in MP4");
             var trackInfo = Mp4TrackInfo(data, top, total);
             bool encrypted = HasSampleEncryption(top);
             foreach (var t in trackInfo)
@@ -266,9 +264,7 @@ namespace SpadeA
 
         private static byte[] RebuildMoov(byte[] data, int moovOff, int moovSize, List<Mp4Box> top, List<Mp4Box> order, Func<int, int, int> relocate)
         {
-            Mp4Box moovBox = FindBox(top, "moov");
-            if (moovBox == null) throw new Exception("no moov box");
-
+            Mp4Box moovBox = FindBox(top, "moov") ?? throw new Exception("no moov box");
             Mp4Box Clone(Mp4Box box)
             {
                 return new Mp4Box
@@ -345,7 +341,6 @@ namespace SpadeA
                             if (child.Typ != "sinf") entryExtra.AddRange(SubArray(data, child.Off, child.Size));
                         var fullEntry = new List<byte>(entry);
                         fullEntry.AddRange(entryExtra);
-                        fullEntry = fullEntry;
                         byte[] fullEntryArr = fullEntry.ToArray();
                         WriteU32BE(fullEntryArr, 0, fullEntryArr.Length);
                         entries.Add(fullEntryArr);

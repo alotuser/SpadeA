@@ -56,7 +56,7 @@ namespace SpadeA.Core
             Directory.CreateDirectory(outDir);
             Log(onLog, "输出目录：" + outDir);
 
-            string[] mp4Files = Directory.GetFiles(dir, "*.mp4", SearchOption.TopDirectoryOnly);
+            string[] mp4Files = Directory.GetFiles(dir, "*.mp4", SearchOption.AllDirectories);
             if (mp4Files.Length == 0)
             {
                 Log(onLog, "目录下未找到 .mp4 文件");
@@ -71,14 +71,31 @@ namespace SpadeA.Core
                 slots[i] = new ProcessResult { Source = mp4Files[i] };
 
             var options = new ParallelOptions { MaxDegreeOfParallelism = degree };
+            string rootFull = di.FullName;
+
             Parallel.For(0, mp4Files.Length, options, i =>
             {
-                slots[i] = ProcessOne(mp4Files[i], outDir, i + 1, mp4Files.Length, onLog);
+                string srcFile = mp4Files[i];
+                string fileDir = Path.GetDirectoryName(srcFile);
+
+                string relativePath = GetRelativePath(rootFull, fileDir);
+                string targetSubDir = Path.Combine(outDir, relativePath);
+
+                Directory.CreateDirectory(targetSubDir);
+                // 传给 ProcessOne 的输出目录改成这个子目录
+                slots[i] = ProcessOne(srcFile, targetSubDir, i + 1, mp4Files.Length, onLog);
             });
 
             return new List<ProcessResult>(slots);
         }
-
+        private static string GetRelativePath(string basePath, string targetPath)
+        {
+            Uri baseUri = new Uri(basePath + Path.DirectorySeparatorChar);
+            Uri targetUri = new Uri(targetPath + Path.DirectorySeparatorChar);
+            Uri relativeUri = baseUri.MakeRelativeUri(targetUri);
+            return Uri.UnescapeDataString(relativeUri.ToString())
+                .Replace('/', Path.DirectorySeparatorChar);
+        }
         /// <summary>处理单个 .mp4：读 json -> 派生密钥 -> 解密 -> 写出。</summary>
         private static ProcessResult ProcessOne(string mp4, string outDir, int index, int total, Action<string> onLog)
         {
@@ -136,8 +153,10 @@ namespace SpadeA.Core
         /// <summary>从 json 提取 spade_a：根 quality + video_model(嵌套 JSON 字符串) 中匹配清晰度的 encrypt_info.spade_a。</summary>
         public static string ReadSpadeA(string jsonPath)
         {
-            var ser = new JavaScriptSerializer();
-            ser.MaxJsonLength = 64 * 1024 * 1024;
+            var ser = new JavaScriptSerializer
+            {
+                MaxJsonLength = 64 * 1024 * 1024
+            };
             var root = (Dictionary<string, object>)ser.Deserialize(File.ReadAllText(jsonPath), typeof(Dictionary<string, object>));
             string quality = Str(root["quality"]);
             object vmObj = root["video_model"];
@@ -150,14 +169,11 @@ namespace SpadeA.Core
             string fallback = null;
             for (int i = 0; i < list.Count; i++)
             {
-                var it = list[i] as Dictionary<string, object>;
-                if (it == null) continue;
-                var enc = it["encrypt_info"] as Dictionary<string, object>;
-                string spadeA = enc != null ? Str(enc["spade_a"]) : null;
+                if (!(list[i] is Dictionary<string, object> it)) continue;
+                string spadeA = it["encrypt_info"] is Dictionary<string, object> enc ? Str(enc["spade_a"]) : null;
                 if (string.IsNullOrEmpty(spadeA)) continue;
                 if (fallback == null) fallback = spadeA;
-                var meta = it["video_meta"] as Dictionary<string, object>;
-                string def = meta != null ? Str(meta["definition"]) : null;
+                string def = it["video_meta"] is Dictionary<string, object> meta ? Str(meta["definition"]) : null;
                 if (!string.IsNullOrEmpty(quality) && def == quality) return spadeA;
             }
             return fallback;
@@ -165,7 +181,7 @@ namespace SpadeA.Core
 
         private static void Log(Action<string> onLog, string msg)
         {
-            if (onLog != null) onLog(msg);
+            onLog?.Invoke(msg);
         }
 
         private static string Str(object o) { return o == null ? "" : o.ToString(); }

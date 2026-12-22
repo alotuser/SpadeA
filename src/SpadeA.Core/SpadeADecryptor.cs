@@ -63,7 +63,7 @@ namespace SpadeA
         {
             s = (s ?? "").Trim();
             int pad = (4 - s.Length % 4) % 4;
-            if (pad > 0) s = s + new string('=', pad);
+            if (pad > 0) s += new string('=', pad);
             return Convert.FromBase64String(s);
         }
 
