@@ -103,40 +103,54 @@ namespace SpadeA.Core
             var r = new ProcessResult { Source = mp4 };
             try
             {
-                // 1. 读取同级 json（整个文件名称 + .json）
-                string jsonPath = mp4 + ".json";
-                if (!File.Exists(jsonPath))
+                byte[] input = File.ReadAllBytes(mp4);
+
+                // 1. 先判定是否加密：未加密的文件不需要解密，直接复制到输出目录
+                string marker;
+                if (!Mp4Decryptor.IsEncrypted(input, out marker))
                 {
-                    r.Success = false;
-                    r.Message = "未找到对应 json：" + Path.GetFileName(jsonPath);
+                    string copyPath = Path.Combine(outDir, name);
+                    File.WriteAllBytes(copyPath, input);
+                    r.Success = true;
+                    r.Output = copyPath;
+                    r.Message = "未加密，无需解密，已直接复制";
                 }
                 else
                 {
-                    // 2. 提取 spade_a 并派生密钥
-                    string spadeA = ReadSpadeA(jsonPath);
-                    if (string.IsNullOrEmpty(spadeA))
+                    // 2. 读取同级 json（整个文件名称 + .json）
+                    string jsonPath = mp4 + ".json";
+                    if (!File.Exists(jsonPath))
                     {
                         r.Success = false;
-                        r.Message = "json 中未找到 spade_a";
+                        r.Message = "已加密（" + marker + "），但未找到对应 json：" + Path.GetFileName(jsonPath);
                     }
                     else
                     {
-                        byte[] key = SpadeADecryptor.DeriveKey(spadeA);
-                        if (key == null)
+                        // 3. 提取 spade_a 并派生密钥
+                        string spadeA = ReadSpadeA(jsonPath);
+                        if (string.IsNullOrEmpty(spadeA))
                         {
                             r.Success = false;
-                            r.Message = "spade_a 密钥派生失败";
+                            r.Message = "已加密（" + marker + "），但 json 中未找到 spade_a";
                         }
                         else
                         {
-                            // 3. 解密并写出
-                            byte[] input = File.ReadAllBytes(mp4);
-                            byte[] output = Mp4Decryptor.DecryptMp4Buffer(input, key);
-                            string outPath = Path.Combine(outDir, name);
-                            File.WriteAllBytes(outPath, output);
-                            r.Success = true;
-                            r.Output = outPath;
-                            r.Message = "解密成功，输出 " + output.Length + " 字节";
+                            byte[] key = SpadeADecryptor.DeriveKey(spadeA);
+                            if (key == null)
+                            {
+                                r.Success = false;
+                                r.Message = "已加密（" + marker + "），但 spade_a 密钥派生失败";
+                            }
+                            else
+                            {
+                                // 4. 解密并写出
+                                byte[] output = Mp4Decryptor.DecryptMp4Buffer(input, key);
+                                string outPath = Path.Combine(outDir, name);
+                                File.WriteAllBytes(outPath, output);
+                                r.Success = true;
+                                r.Output = outPath;
+                                r.Message = "已加密（" + marker + "），解密成功，输出 " + output.Length + " 字节";
+                            }
                         }
                     }
                 }

@@ -118,6 +118,56 @@ namespace SpadeA
             return -1;
         }
 
+        // ===== 加密判定 =====
+
+        /// <summary>CENC / Spade-A 加密相关 box 类型。</summary>
+        private static readonly string[] EncryptionMarkerTypes = { "senc", "sinf", "schm", "saiz", "saio", "tenc", "pssh" };
+
+        /// <summary>
+        /// 判断 MP4 是否为加密文件（Spade-A / CENC）。
+        /// 判定依据：stsd 中出现 encv/enca 保护样本描述，或 moov 内出现 senc/sinf/schm/saiz/saio/tenc/pssh。
+        /// marker 返回命中的标记（如 "senc/sinf/schm/saiz/saio/tenc/encv/enca"），未加密返回 null。
+        /// </summary>
+        public static bool IsEncrypted(byte[] input, out string marker)
+        {
+            marker = null;
+            var top = ParseBoxes(input, 0, input.Length, 0);
+            Mp4Box moov = FindBox(top, "moov");
+            if (moov == null) throw new Exception("no moov box found in MP4");
+
+            var hits = new List<string>();
+            foreach (var box in WalkBox(moov))
+            {
+                if (Array.IndexOf(EncryptionMarkerTypes, box.Typ) >= 0 && !hits.Contains(box.Typ))
+                    hits.Add(box.Typ);
+                if (box.Typ == "stsd")
+                {
+                    foreach (var entryType in StsdEntryTypes(input, box))
+                        if ((entryType == "encv" || entryType == "enca") && !hits.Contains(entryType))
+                            hits.Add(entryType);
+                }
+            }
+            marker = hits.Count == 0 ? null : string.Join("/", hits.ToArray());
+            return hits.Count > 0;
+        }
+
+        /// <summary>列出 stsd 中样本描述条目的类型（avc1 / hvc1 / mp4a / encv / enca…）。</summary>
+        private static List<string> StsdEntryTypes(byte[] data, Mp4Box stsd)
+        {
+            var types = new List<string>();
+            int count = ReadU32BE(data, stsd.Off + 12);
+            int p = stsd.Off + 16;
+            for (int i = 0; i < count; i++)
+            {
+                if (p + 8 > stsd.Off + stsd.Size) break;
+                int size = ReadU32BE(data, p);
+                if (size < 8 || p + size > stsd.Off + stsd.Size) break;
+                types.Add(Latin1.GetString(data, p + 4, 4));
+                p += size;
+            }
+            return types;
+        }
+
         private static bool HasSampleEncryption(List<Mp4Box> boxes)
         {
             foreach (var box in boxes)
